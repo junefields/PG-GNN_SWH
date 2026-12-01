@@ -62,7 +62,7 @@ configuration strings have been removed.
 
 ```
 sample_data/sample_data_2023-06.tar.gz
-SHA256 6057b766f883961a1961dc6981bb63ec68f5250c26dbcce82b58795d354c6b17
+SHA256 e892da9f3af1aa1c420ca15daa60476f5b393edce46b8197e9a7ea4e09a36f14
 ```
 
 Contents (hourly resolution, triangle-grid NetCDF):
