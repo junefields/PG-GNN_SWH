@@ -1,8 +1,19 @@
 # Components and resources for "Strategy III"
 
-Resources released in support of the manuscript (OE-D-26-13832), for the
-forecasting pipeline referred to as **Strategy III** (two-stage
-forecast-conditioned reconstruction, hourly resolution, 72-h forecast).
+Resources released in support of the manuscript:
+
+> *Physics-guided graph neural networks for significant wave height
+> forecasting in complex coastal regions*
+
+This repository covers the forecasting pipeline referred to in the
+manuscript as **Strategy III** (two-stage forecast-conditioned
+reconstruction, hourly resolution, 72-h forecast).
+
+![The three forecasting strategies](forecasting-strategies.png)
+
+*The three forecasting strategies compared in the manuscript; Strategy III
+(the pipeline these resources support) conditions the field reconstruction
+model on the single-point forecast.*
 
 The model architectures follow published formulations (see References) and
 are fully described in the manuscript; they are therefore **not restated in
@@ -94,7 +105,8 @@ published literature below.
 2. Pfaff, T., Fortunato, M., Sanchez-Gonzalez, A., & Battaglia, P. W.
    (2021). Learning mesh-based simulation with graph networks.
    *International Conference on Learning Representations (ICLR)*.
-   https://openreview.net/forum?id=oPb5FzUvAu
+   https://openreview.net/forum?id=roNqYL0_XP
 
-If you use these resources, please also cite the manuscript they accompany
-(ocean-engineering, OE-D-26-13832).
+If you use these resources, please also cite the manuscript they accompany:
+*Physics-guided graph neural networks for significant wave height
+forecasting in complex coastal regions*, Ocean Engineering.
