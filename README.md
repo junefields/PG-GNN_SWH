@@ -92,6 +92,52 @@ hindcast; ERA5 re-analysis, Copernicus CDS) and are described in the Data
 section of the manuscript; additional processed data for validation are
 available from the corresponding author.
 
+## Getting the forcing data directly from ERA5
+
+The wind forcing in this repository is ERA5 hourly re-analysis (Copernicus
+Climate Data Store, single-level product `reanalysis-era5-single-levels`,
+variables `10m_u_component_of_wind` / `10m_v_component_of_wind`, hourly,
+regular 0.25° grid). It can be downloaded directly instead of relying on
+the sample:
+
+1. Register at <https://cds.climate.copernicus.eu> and store your API key
+   (see *Your personal settings → API keys*), then
+   `pip install cdsapi`.
+2. Download the U10/V10 fields over the study area
+   (the mesh spans 119.63–119.97°E, 35.44–35.70°N; the example below uses a
+   0.1° buffer):
+
+```python
+import cdsapi
+
+c = cdsapi.Client()
+c.retrieve(
+    "reanalysis-era5-single-levels",
+    {
+        "product_type": "reanalysis",
+        "variable": ["10m_u_component_of_wind", "10m_v_component_of_wind"],
+        "year": "2023",
+        "month": ["05", "06", "07"],
+        "day": ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10",
+                "11", "12", "13", "14", "15", "16", "17", "18", "19", "20",
+                "21", "22", "23", "24", "25", "26", "27", "28", "29", "30",
+                "31"],
+        "time": [f"{h:02d}:00" for h in range(24)],
+        "area": [35.80, 119.55, 35.35, 120.05],  # north, west, south, east
+        "format": "netcdf",
+    },
+    "era5_u10v10_2023.nc",
+)
+```
+
+3. Interpolate the resulting U10/V10 onto the triangle mesh using the node
+   coordinates in `grid_from_grd.nc` (bilinear / nearest interpolation on the
+   0.25° grid; e.g. `scipy.interpolate.RegularGridInterpolator`) to obtain
+   the per-node forcing used by the model.
+
+The June 2023 processed files in `sample_data/` are provided so this step can
+be skipped when reproducing the sample month.
+
 ## Requirements (for reading the components module)
 
 Python 3.8+, PyTorch 2.x (the module's `__main__` runs a shape
