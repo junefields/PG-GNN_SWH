@@ -1,44 +1,41 @@
 # -*- coding: utf-8 -*-
 """
-Components introduced on top of the reference graph-network formulation.
+Readable implementation of the spatial components described in manuscript
+Sections 3.2.1 (multiscale graph diffusion) and 3.2.2 (directional edge gate).
 
-The base field model follows the mesh-based graph-network processor of
-Pfaff et al. (2021, ICLR), "Learning Mesh-Based Simulation with Graph
-Networks" (see README, References). This module documents, in readable
-source, ONLY the components we introduce beyond that reference
-formulation; the full pipeline wiring (input encoding, target anchoring,
-two-stage coupling, data handling) is provided in the compiled modules
-and is not restated here.
+The underlying mesh graph-network concept is described by Pfaff et al. (2021).
+Only the two additional components are provided here; this file is NOT a
+complete training or 72 h inference pipeline.
 
-Two components (Sections 3.x of the manuscript):
+Multiscale diffusion
+--------------------
+The encoded node features are propagated by parameter-free *summation* over
+incoming neighbours. This operation is repeated independently for 1, 2 and
+4 graph hops, without degree normalization, matching the equations in
+Section 3.2.1. Each scale is concatenated with the original encoded node
+features and mapped through its own two-layer MLP. Node-wise softmax
+attention fuses the resulting three representations.
 
-1. MultiScaleDiffusionFrontEnd
-   MeshGraphNets propagates messages one hop per processor step. Here the
-   node state is instead diffused in parallel over 1-, 2- and 4-hop
-   neighbourhoods (repeated 1-hop index aggregation with shared edge
-   attributes), each scale passed through its own MLP, and the three
-   scale embeddings are fused per node by a learned softmax attention.
-   This exposes far-range wave development (4-hop ~ several grid cells)
-   to the first processor step without deepening the network.
+Wind-dependent directional message passing
+------------------------------------------
+For a directed edge i -> j, the *raw* 10 m wind vectors at the two nodes are
+first averaged, and the resulting mean wind vector is then normalized:
 
-2. WindDirectionEdgeGate
-   Each edge message in every propagation layer is scaled by a physics-
-   based gate: the cosine between the locally interpolated 10 m wind
-   direction and the edge direction, clamped to [-1, 1] and squashed by
-   sigmoid(tau * cos) with tau = 5.0 (sigmoid(+/-5) = 0.993 / 0.007).
-   Downwind edges therefore transmit messages almost unmodified, while
-   upwind and cross-wind edges are attenuated, biasing information flow
-   along the storm-forcing direction.
+    w_ij = (w_i + w_j)/2
+    w_ij_unit = w_ij/(||w_ij||_2 + epsilon)
 
-These classes are faithful (isolated) extractions of the corresponding
-code paths in the released compiled model modules and are intended for
-reading; running the forecast does not import this file.
+The edge direction is d_ij = (x_j-x_i)/(||x_j-x_i||_2 + epsilon), where the
+coordinates have been projected to consistent planar distance units. The
+edge gate is beta_ij = sigmoid(tau * clamp(<w_ij_unit, d_ij>, -1, 1));
+tau = 5.0. Each directed message is gated before being summed at its
+receiving node. The reverse edge is a separate directed edge.
 
-Naming note: in the compiled model modules the front-end scale MLPs are
-registered as `c1/c2/c4`, the fusion attention as `attn`, and the gated
-propagation layers as `e_nets[i]` / `n_nets[i]` (i = 0..7) inside
-nn.ModuleLists; the shapes of `edge_net`/`node_net` here match those
-checkpoint entries one-to-one.
+IMPORTANT: This script implements the mathematical convention in the
+manuscript. An earlier public component example first normalized each node's
+wind and *then* averaged the unit vectors; those operations are not equivalent.
+A model checkpoint trained with the earlier convention should not be assumed
+to produce identical predictions if its inference implementation is changed.
+The pre-existing weight file is preserved without modification.
 """
 
 import torch
@@ -55,7 +52,7 @@ def _mlp(in_dim: int, out_dim: int) -> nn.Sequential:
 
 
 def hop_diffuse(x: torch.Tensor, edge_index: torch.Tensor, hop: int) -> torch.Tensor:
-    """Diffuse node features over `hop` hops by repeated 1-hop aggregation.
+    """Diffuse node features by `hop` rounds of unnormalized incoming sums.
 
     Args:
         x: [N, D] node features.
@@ -65,6 +62,8 @@ def hop_diffuse(x: torch.Tensor, edge_index: torch.Tensor, hop: int) -> torch.Te
     Returns:
         [N, D] neighbourhood-diffused features.
     """
+    if hop < 1:
+        raise ValueError("hop must be >= 1")
     curr = x
     for _ in range(hop):
         agg = torch.zeros_like(curr)
@@ -108,57 +107,54 @@ class MultiScaleDiffusionFrontEnd(nn.Module):
         return out
 
 
-class WindDirectionEdgeGate(nn.Module):
-    """Directional message passing layer gated by the local wind direction.
+def directed_edge_unit_vectors(
+    node_xy: torch.Tensor,
+    edge_index: torch.Tensor,
+    eps: float = 1e-8,
+) -> torch.Tensor:
+    """Compute each directed edge's unit vector from projected node coordinates.
 
-    One processor layer: edge MLP -> physics gate -> target-side
-    aggregation -> node update MLP.
+    Args:
+        node_xy: [N, 2] projected planar coordinates (same units for x and y).
+        edge_index: [2, E], with source i and receiving node j.
+        eps: small positive constant in the manuscript normalization formula.
+
+    Returns:
+        [E, 2] oriented vectors from source to receiving node. Two opposing
+        directed edges have opposing orientations.
+    """
+    src, dst = edge_index
+    delta = node_xy[dst] - node_xy[src]
+    return delta / (torch.linalg.vector_norm(delta, dim=1, keepdim=True) + eps)
+
+
+class WindDirectionEdgeGate(nn.Module):
+    """One graph processor layer with the manuscript's directional edge gate.
+
+    Raw messages are computed using a two-layer MLP from the source node,
+    receiving node and encoded edge feature. The soft directional weight is
+    multiplied into each message before an *unnormalized* incoming sum and a
+    two-layer node-update MLP. Section 3.2.2 describes eight such layers.
+
+    `wind_uv` is the RAW zonal/meridional wind vector, not a unit vector.
+    `edge_dir` must be directed, source -> receiving node, and normalized
+    (see `directed_edge_unit_vectors`).
     """
 
-    def __init__(self, dim: int, tau: float = 5.0):
+    def __init__(self, dim: int, tau: float = 5.0, eps: float = 1e-8):
         super().__init__()
-        self.edge_net = _mlp(3 * dim, dim)  # cat(h_src, h_dst, edge_embedding)
-        self.node_net = _mlp(2 * dim, dim)  # cat(h, aggregated messages)
+        self.edge_net = _mlp(3 * dim, dim)
+        self.node_net = _mlp(2 * dim, dim)
         self.tau = float(tau)
+        self.eps = float(eps)
+        if self.eps <= 0:
+            raise ValueError("eps must be positive")
 
-    def forward(
+    def directional_weights(
         self,
-        h: torch.Tensor,          # [N, D] node features
-        edge_attr: torch.Tensor,  # [E, D] embedded static edge attributes
-        wind_dir_unit: torch.Tensor,  # [N, 2] unit 10 m wind vector at nodes
-        edge_dir: torch.Tensor,   # [E, 2] unit edge-direction vectors
-        edge_index: torch.Tensor, # [2, E]
+        wind_uv: torch.Tensor,        # [N, 2], raw (U10, V10) in m/s
+        edge_dir: torch.Tensor,       # [E, 2], directed unit edge vectors
+        edge_index: torch.Tensor,     # [2, E] (source, receiver)
     ) -> torch.Tensor:
+        """Return beta_ij = sigmoid(tau * clip(<w_ij_unit, d_ij>,-1,1))."""
         src, dst = edge_index
-        ep = self.edge_net(torch.cat([h[src], h[dst], edge_attr], dim=1))
-        # local wind direction averaged over the two edge endpoints
-        wd_edge = 0.5 * (wind_dir_unit[src] + wind_dir_unit[dst])
-        cos = torch.sum(wd_edge * edge_dir, dim=1, keepdim=True)
-        phys_w = torch.sigmoid(torch.clamp(cos, -1.0, 1.0) * self.tau)
-        ep = ep * phys_w
-        agg = torch.zeros_like(h)
-        agg.index_add_(0, dst, ep.type_as(agg))
-        return self.node_net(torch.cat([h, agg], dim=1))
-
-
-if __name__ == "__main__":
-    # shape self-check on a tiny synthetic triangle graph (no data needed)
-    torch.manual_seed(0)
-    N, E, D = 32, 96, 128
-    h = torch.randn(N, D)
-    edge_index = torch.stack(
-        [torch.randint(0, N, (E,)), torch.randint(0, N, (E,))], dim=0
-    )
-    edge_attr = torch.randn(E, D)
-    wind = torch.randn(N, 2)
-    wind = wind / wind.norm(dim=1, keepdim=True)
-    edir = torch.randn(E, 2)
-    edir = edir / edir.norm(dim=1, keepdim=True)
-
-    front = MultiScaleDiffusionFrontEnd(D)
-    fused = front(h, edge_index)
-    layer = WindDirectionEdgeGate(D, tau=5.0)
-    out = layer(fused, edge_attr, wind, edir, edge_index)
-    print("front-end:", tuple(fused.shape), " gated layer:", tuple(out.shape))
-    assert fused.shape == h.shape and out.shape == h.shape
-    print("OK")

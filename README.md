@@ -25,7 +25,7 @@ code here**. This repository releases instead:
 |---|---|
 | `multiscale_diffusion_components.py` | Readable plain source of the two components introduced beyond the reference graph-network formulation: the multi-scale (1/2/4-hop) diffusion front-end with learned scale fusion, and the wind-direction edge gate |
 | `checkpoints/field_model_weights.pth` | Trained weights of the field model used by Strategy III (per-lead SWH reconstruction on the triangle grid), plus per-lead validation metrics |
-| `sample_data/sample_data_2023-06.tar.gz` | One-month sample of the driving data: hourly SWH field on the triangle grid and the ERA5 10 m wind components (U10/V10) interpolated onto the same grid, 2023-06-01 00:00 to 2023-07-02 23:00, plus the triangle mesh (NetCDF) |
+| `sample_data/sample_data_2023-06.tar.gz` | One-month sample of the driving data: hourly SWH field on the complete 5,907-node triangle mesh (11,093 elements) of the locally refined subregion and the ERA5 10 m wind components (U10/V10) interpolated onto the same mesh, 2023-06-01 00:00 to 2023-07-02 23:00, plus the mesh (NetCDF) and the index of the 5,845 nodes used by the model |
 
 ## Model architecture
 
@@ -62,22 +62,28 @@ configuration strings have been removed.
 
 ```
 sample_data/sample_data_2023-06.tar.gz
-SHA256 e892da9f3af1aa1c420ca15daa60476f5b393edce46b8197e9a7ea4e09a36f14
+SHA256 d9e4345961a205c012e806f364c370ab341f8b1e34179b519cebb0eaf53c531b
 ```
 
 Contents (hourly resolution, triangle-grid NetCDF):
 
 ```
 sample_data_2023-06/
-  ASW_2023_on_grid.nc       # SWH (hs) on the triangle grid, 2023-06-01 00:00 - 2023-07-02 23:00
-  U10_2023_on_fvcom.nc      # ERA5 10 m eastward wind on the same grid
-  V10_2023_on_fvcom.nc      # ERA5 10 m northward wind on the same grid
-  grid_from_grd_removed.nc  # triangle mesh (node coordinates, connectivity)
+  ASW_2023_on_grid.nc      # SWH (hs) on the triangle grid, 2023-06-01 00:00 - 2023-07-02 23:00
+  U10_2023_on_fvcom.nc     # ERA5 10 m eastward wind on the same grid
+  V10_2023_on_fvcom.nc     # ERA5 10 m northward wind on the same grid
+  grid_from_grd.nc         # complete triangle mesh of the subregion (coordinates, nv connectivity)
+  active_node_index.txt    # 0-based node indices (5,845 of the 5,907) used by the model, one per line
 ```
 
 All three forcing files carry an hourly `time` axis of 768 steps
-(2023-06-01 00:00 to 2023-07-02 23:00) on the same 5,845-node triangle mesh
-(10,967 elements). The window is 30 verification days plus a 72-h wind tail:
+(2023-06-01 00:00 to 2023-07-02 23:00) on the same **5,907-node triangle mesh
+(11,093 elements)**, i.e. the complete locally refined subregion of the
+computational domain. The model operates on the **5,845 active nodes** of that
+mesh (the outer boundary ring of 62 nodes excluded); `active_node_index.txt`
+gives the corresponding node indices, so the mesh can be subset to the model
+grid without any interpolation. The window is 30 verification days plus a
+72-h wind tail:
 every initialization time in June 2023 (00:00 to 24:00 on each day) has the
 full 72 h of future U10/V10 forcing required by Strategy III, so a complete
 1–72-h forecast is possible for all 30 June initializations, and the
