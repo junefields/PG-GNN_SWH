@@ -78,9 +78,7 @@ sample_data_2023-06/
 All three forcing files carry an hourly `time` axis of 768 steps
 (2023-06-01 00:00 to 2023-07-02 23:00) on the same **5,907-node triangle mesh
 (11,093 elements)**, i.e. the complete locally refined subregion of the
-computational domain. The model operates on the **5,845 active nodes** of that
-mesh (the outer boundary ring of 62 nodes is excluded in training and
-evaluation). The window is 30 verification days plus a
+computational domain. The window is 30 verification days plus a
 72-h wind tail:
 every initialization time in June 2023 (00:00 to 24:00 on each day) has the
 full 72 h of future U10/V10 forcing required by Strategy III, so a complete
@@ -91,52 +89,6 @@ reconstruction data are subject to the upstream licences (FVCOM-SWAVE
 hindcast; ERA5 re-analysis, Copernicus CDS) and are described in the Data
 section of the manuscript; additional processed data for validation are
 available from the corresponding author.
-
-## Getting the forcing data directly from ERA5
-
-The wind forcing in this repository is ERA5 hourly re-analysis (Copernicus
-Climate Data Store, single-level product `reanalysis-era5-single-levels`,
-variables `10m_u_component_of_wind` / `10m_v_component_of_wind`, hourly,
-regular 0.25° grid). It can be downloaded directly instead of relying on
-the sample:
-
-1. Register at <https://cds.climate.copernicus.eu> and store your API key
-   (see *Your personal settings → API keys*), then
-   `pip install cdsapi`.
-2. Download the U10/V10 fields over the study area
-   (the mesh spans 119.63–119.97°E, 35.44–35.70°N; the example below uses a
-   0.1° buffer):
-
-```python
-import cdsapi
-
-c = cdsapi.Client()
-c.retrieve(
-    "reanalysis-era5-single-levels",
-    {
-        "product_type": "reanalysis",
-        "variable": ["10m_u_component_of_wind", "10m_v_component_of_wind"],
-        "year": "2023",
-        "month": ["05", "06", "07"],
-        "day": ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10",
-                "11", "12", "13", "14", "15", "16", "17", "18", "19", "20",
-                "21", "22", "23", "24", "25", "26", "27", "28", "29", "30",
-                "31"],
-        "time": [f"{h:02d}:00" for h in range(24)],
-        "area": [35.80, 119.55, 35.35, 120.05],  # north, west, south, east
-        "format": "netcdf",
-    },
-    "era5_u10v10_2023.nc",
-)
-```
-
-3. Interpolate the resulting U10/V10 onto the triangle mesh using the node
-   coordinates in `grid_from_grd.nc` (bilinear / nearest interpolation on the
-   0.25° grid; e.g. `scipy.interpolate.RegularGridInterpolator`) to obtain
-   the per-node forcing used by the model.
-
-The June 2023 processed files in `sample_data/` are provided so this step can
-be skipped when reproducing the sample month.
 
 ## Requirements (for reading the components module)
 
