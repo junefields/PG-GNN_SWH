@@ -1,13 +1,8 @@
-# Components and resources for "Strategy III"
+# Physics-guided graph neural networks for significant wave height forecasting in complex coastal regions
 
-Resources released in support of the manuscript:
-
-> *Physics-guided graph neural networks for significant wave height
-> forecasting in complex coastal regions*
-
-This repository covers the forecasting pipeline referred to in the
-manuscript as **Strategy III** (two-stage forecast-conditioned
-reconstruction, hourly resolution, 72-h forecast).
+Components and resources released in support of the manuscript, covering
+the forecasting pipeline referred to as **Strategy III** (two-stage
+forecast-conditioned reconstruction, hourly resolution, 72-h forecast).
 
 ![The three forecasting strategies](forecasting-strategies.png)
 
@@ -80,8 +75,14 @@ sample_data_2023-06/
   grid_from_grd_removed.nc  # triangle mesh (node coordinates, connectivity)
 ```
 
-The June 2023 window plus the 72-h tail covers the verification month used
-for the case study in the manuscript. The full 2021-2024 forcing and
+All three forcing files carry an hourly `time` axis of 768 steps
+(2023-06-01 00:00 to 2023-07-02 23:00) on the same 5,845-node triangle mesh
+(10,967 elements). The window is 30 verification days plus a 72-h wind tail:
+every initialization time in June 2023 (00:00 to 24:00 on each day) has the
+full 72 h of future U10/V10 forcing required by Strategy III, so a complete
+1–72-h forecast is possible for all 30 June initializations, and the
+verification month used for the case study in the manuscript can be
+reproduced end to end. The full 2021-2024 forcing and
 reconstruction data are subject to the upstream licences (FVCOM-SWAVE
 hindcast; ERA5 re-analysis, Copernicus CDS) and are described in the Data
 section of the manuscript; additional processed data for validation are
