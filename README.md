@@ -9,11 +9,6 @@ below.
 
 *Overview of the three forecasting strategies evaluated in the manuscript.*
 
-The released Python module implements the spatial components described in
-Sections 3.2.1 and 3.2.2. It does not provide the complete temporal network,
-Gaussian localization, input/output encoders, training scripts or end-to-end
-forecasting workflow. The full methodology is described in the manuscript;
-underlying network concepts are credited to the referenced literature.
 The repository includes:
 
 - the components introduced beyond the reference formulations, in
@@ -46,22 +41,7 @@ only the following spatial components
    between the local wind direction and the edge direction and τ = 5.0,
    biasing message flow along the storm-forcing direction.
 
-## Field-model weights
-
-```
-checkpoints/field_model_weights.pth
-SHA256 eb82a3773b2d6b51edfe3d10ed14cf9e52a59aab8a56220b0a4a6c889643df79
-```
-
-Inference-only weights (no optimizer state); training-time paths and
-configuration strings have been removed.
-
 ## Sample data (one month)
-
-```
-sample_data/sample_data_2023-06.tar.gz
-SHA256 917d54525d5485eec55b9c4a9e12fd8e3eeb83f90c68cc0acf8f475822c9a2c0
-```
 
 Contents (hourly resolution, triangle-grid NetCDF):
 
