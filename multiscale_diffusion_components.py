@@ -1,3 +1,4 @@
+
 # -*- coding: utf-8 -*-
 """Physics-guided spatial components for the PG-GNN manuscript.
 
@@ -5,6 +6,7 @@ Implements the spatial operations described in Sections 3.2.1 and 3.2.2:
 * Parameter-free 1/2/4-hop neighbor SUM diffusion; scale-specific MLPs;
   learnable node-wise softmax fusion.
 * Directed, wind-dependent message gates and eight successive processor layers.
+* Each gated edge state is transformed by a message MLP before incoming SUM aggregation.
 * Both node and edge latent states are passed from one processor layer to next.
 
 Conventions
@@ -102,7 +104,7 @@ class WindDirectionEdgeGate(nn.Module):
     For edge i->j at layer l:
         raw_e_ij^l = edge_MLP([h_i^(l-1), h_j^(l-1), e_ij^(l-1)])
         e_ij^l = beta_ij * raw_e_ij^l
-        m_j^l = sum_{i -> j} e_ij^l
+        m_j^l = sum_{i -> j} message_MLP(e_ij^l)
         h_j^l = node_MLP([h_j^(l-1), m_j^l])
 
     `edge_next` is the edge state consumed by the following layer.
@@ -111,6 +113,7 @@ class WindDirectionEdgeGate(nn.Module):
     def __init__(self, dim: int, tau: float = 5.0, eps: float = 1e-8):
         super().__init__()
         self.edge_net = _mlp(3 * dim, dim)
+        self.message_net = _mlp(dim, dim)  # MLP(e_ij) before aggregation
         self.node_net = _mlp(2 * dim, dim)
         self.tau = float(tau)
         self.eps = float(eps)
@@ -143,13 +146,28 @@ class WindDirectionEdgeGate(nn.Module):
         edge_index: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         src, dst = edge_index
-        raw_edge = self.edge_net(torch.cat((h[src], h[dst], edge_attr), dim=-1))
+
+        # Compute edge interactions.
+        raw_edge = self.edge_net(
+            torch.cat((h[src], h[dst], edge_attr), dim=-1)
+        )
+
+        # Apply wind-dependent directional gating.
         edge_next = raw_edge * self.directional_weights(
             wind_uv, edge_dir, edge_index
         )
+
+        # Transform edge states before incoming SUM aggregation.
+        messages = self.message_net(edge_next)
+
         incoming = torch.zeros_like(h)
-        incoming.index_add_(0, dst, edge_next)
-        node_next = self.node_net(torch.cat((h, incoming), dim=-1))
+        incoming.index_add_(0, dst, messages)
+
+        # Update node states.
+        node_next = self.node_net(
+            torch.cat((h, incoming), dim=-1)
+        )
+
         return node_next, edge_next
 
 
@@ -178,7 +196,9 @@ class EightLayerWindGatedProcessor(nn.Module):
         edge_index: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         for layer in self.layers:
-            h, edge_attr = layer(h, edge_attr, wind_uv, edge_dir, edge_index)
+            h, edge_attr = layer(
+                h, edge_attr, wind_uv, edge_dir, edge_index
+            )
         return h, edge_attr
 
 
@@ -191,8 +211,12 @@ class PG_GNN_SpatialComponents(nn.Module):
 
     def __init__(self, dim: int = 128, tau: float = 5.0):
         super().__init__()
-        self.diffusion = MultiScaleDiffusionFrontEnd(dim, hops=(1, 2, 4))
-        self.processor = EightLayerWindGatedProcessor(dim, num_layers=8, tau=tau)
+        self.diffusion = MultiScaleDiffusionFrontEnd(
+            dim, hops=(1, 2, 4)
+        )
+        self.processor = EightLayerWindGatedProcessor(
+            dim, num_layers=8, tau=tau
+        )
 
     def forward(
         self,
@@ -202,51 +226,111 @@ class PG_GNN_SpatialComponents(nn.Module):
         node_xy: torch.Tensor,
         edge_index: torch.Tensor,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        edge_dir = directed_edge_unit_vectors(node_xy, edge_index)
+        edge_dir = directed_edge_unit_vectors(
+            node_xy, edge_index
+        )
         fused = self.diffusion(node_latent, edge_index)
-        return self.processor(fused, edge_latent, wind_uv, edge_dir, edge_index)
+        return self.processor(
+            fused, edge_latent, wind_uv, edge_dir, edge_index
+        )
 
 
 if __name__ == "__main__":
-    # Self-test of the fully connected spatial components on a small graph.
+    # Self-test on a small graph.
     torch.manual_seed(0)
     n_nodes, width = 5, 8
+
     edge_index = torch.tensor([
         [0, 1, 1, 2, 2, 3, 3, 4],
         [1, 0, 2, 1, 3, 2, 4, 3],
     ])
+
     n_edges = edge_index.shape[1]
-    node_xy = torch.stack((torch.arange(n_nodes).float(), torch.zeros(n_nodes)), 1)
+    node_xy = torch.stack(
+        (torch.arange(n_nodes).float(), torch.zeros(n_nodes)), 1
+    )
+
     h = torch.randn(n_nodes, width, requires_grad=True)
     e = torch.randn(n_edges, width, requires_grad=True)
     wind = torch.tensor([[5., 0.]] * n_nodes)
-    edge_dir = directed_edge_unit_vectors(node_xy, edge_index)
+
+    edge_dir = directed_edge_unit_vectors(
+        node_xy, edge_index
+    )
 
     layer = WindDirectionEdgeGate(width)
-    beta = layer.directional_weights(wind, edge_dir, edge_index).squeeze(-1)
-    assert beta[0] > 0.5 and beta[1] < 0.5
-    assert torch.isclose(layer.directional_weights(
-        torch.zeros_like(wind), edge_dir, edge_index
-    ), torch.full((n_edges, 1), 0.5)).all()
 
-    # Verify mean(raw vectors) THEN normalize (different from mean(unit vectors)).
+    # Verify forward and reverse wind alignment.
+    beta = layer.directional_weights(
+        wind, edge_dir, edge_index
+    ).squeeze(-1)
+
+    assert beta[0] > 0.5 and beta[1] < 0.5
+
+    # Verify neutral gating under zero wind.
+    assert torch.isclose(
+        layer.directional_weights(
+            torch.zeros_like(wind), edge_dir, edge_index
+        ),
+        torch.full((n_edges, 1), 0.5)
+    ).all()
+
+    # Verify raw wind averaging before normalization.
     test_idx = torch.tensor([[0], [1]])
-    test_w = torch.tensor([[10., 0.], [0., 1.], [0., 0.], [0., 0.], [0., 0.]])
-    score = layer.directional_weights(test_w, torch.tensor([[1., 0.]]), test_idx)
-    expected = torch.sigmoid(torch.tensor(5.0) * 5.0 / (5.0**2 + 0.5**2)**0.5)
+    test_w = torch.tensor([
+        [10., 0.],
+        [0., 1.],
+        [0., 0.],
+        [0., 0.],
+        [0., 0.]
+    ])
+
+    score = layer.directional_weights(
+        test_w,
+        torch.tensor([[1., 0.]]),
+        test_idx
+    )
+
+    expected = torch.sigmoid(
+        torch.tensor(5.0) * 5.0 / (5.0**2 + 0.5**2)**0.5
+    )
     torch.testing.assert_close(score.squeeze(), expected)
 
-    # Edge state is updated and carried to the next layer.
+    # Verify that the message MLP precedes aggregation.
+    one_h, one_e = layer(h, e, wind, edge_dir, edge_index)
+
+    expected_incoming = torch.zeros_like(h)
+    expected_incoming.index_add_(
+        0, edge_index[1], layer.message_net(one_e)
+    )
+
+    expected_h = layer.node_net(
+        torch.cat((h, expected_incoming), dim=-1)
+    )
+    torch.testing.assert_close(one_h, expected_h)
+
+    # Verify eight-layer propagation and gradients.
     proc = EightLayerWindGatedProcessor(width)
-    h_next, edge_next = proc(h, e, wind, edge_dir, edge_index)
+    h_next, edge_next = proc(
+        h, e, wind, edge_dir, edge_index
+    )
+
     assert h_next.shape == (n_nodes, width)
     assert edge_next.shape == (n_edges, width)
     assert not torch.allclose(edge_next, e)
+
     (h_next.sum() + edge_next.sum()).backward()
     assert h.grad is not None and e.grad is not None
 
     model = PG_GNN_SpatialComponents(dim=width)
-    h_out, e_out = model(h.detach(), e.detach(), wind, node_xy, edge_index)
+    h_out, e_out = model(
+        h.detach(), e.detach(), wind, node_xy, edge_index
+    )
+
     assert h_out.shape == (n_nodes, width)
     assert e_out.shape == (n_edges, width)
-    print("Spatial components: 1/2/4-hop diffusion + 8 gated layers OK")
+
+    print(
+        "Spatial components: 1/2/4-hop diffusion + "
+        "8 gated layers + message MLP OK"
+    )
