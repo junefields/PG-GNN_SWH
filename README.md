@@ -1,9 +1,10 @@
 # Physics-guided graph neural networks for significant wave height forecasting in complex coastal regions
 
-This repository accompanies the PG-GNN_SWH manuscript. It provides selected
-spatial network components, supporting resources and representative input
-data. The manuscript examines three forecasting strategies, illustrated
-below.
+This repository accompanies the manuscript *Physics-guided graph neural
+networks for significant wave height forecasting in complex coastal
+regions*. It provides selected spatial network components, supporting
+resources and representative input data. The manuscript examines three
+forecasting strategies, illustrated below.
 
 ![Overview of the three forecasting strategies evaluated in the manuscript.](forecasting-strategies.png)
 
@@ -90,4 +91,4 @@ published literature below.
 
 If you use these resources, please also cite the manuscript they accompany:
 *Physics-guided graph neural networks for significant wave height
-forecasting in complex coastal regions*, Ocean Engineering.
+forecasting in complex coastal regions*, Ocean Engineering (under review).
