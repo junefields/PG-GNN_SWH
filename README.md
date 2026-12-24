@@ -69,6 +69,22 @@ the manuscript. These execution scripts are not included in this repository.
 The complete model development and test datasets are not redistributed in
 this repository. Refer to the manuscript for the data sources and partitions.
 
+## Code availability and requests
+
+This repository publicly releases the spatial components described above,
+one inference checkpoint, and one month of representative input data.
+
+The complete forecasting pipeline (temporal predictor, input/output encoders,
+Gaussian localization, training scripts and recursive 72-h inference) and
+the full development/test datasets are not redistributed here. For academic,
+non-commercial research they are available from the corresponding author
+upon reasonable request:
+
+> **Haiqing Yu** (corresponding author) — yuhaiqing@sdu.edu.cn
+
+Please state your name, affiliation and intended use, and cite the
+manuscript.
+
 ## Requirements (for reading the components module)
 
 Python 3.9+, PyTorch 2.x (the module's `__main__` runs a shape
@@ -91,4 +107,5 @@ published literature below.
 
 If you use these resources, please also cite the manuscript they accompany:
 *Physics-guided graph neural networks for significant wave height
-forecasting in complex coastal regions*, Ocean Engineering (under review).
+forecasting in complex coastal regions*, Ocean Engineering, 380, 130222.
+https://doi.org/10.1016/j.oceaneng.2026.130222

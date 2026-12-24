@@ -23,6 +23,25 @@ A checkpoint trained with a different wind normalization rule may not yield
 identical numerical predictions after this code replacement.
 """
 
+# ---------------------------------------------------------------------------
+# Code availability
+# ---------------------------------------------------------------------------
+# This repository releases the spatial components described in the manuscript
+# (multi-scale diffusion front-end and wind-direction edge gate), one
+# inference checkpoint, and one month of representative input data.
+#
+# The complete forecasting pipeline (temporal predictor, input/output
+# encoders, Gaussian localization, training scripts and recursive 72-h
+# inference) and the full development/test datasets are not redistributed
+# here. For academic, non-commercial research they are available from the
+# corresponding author upon reasonable request:
+#
+#     Haiqing Yu (corresponding author)  <yuhaiqing@sdu.edu.cn>
+#
+# Please state your name, affiliation and intended use, and cite the
+# manuscript. Redistribution or commercial use requires written permission.
+# ---------------------------------------------------------------------------
+
 import torch
 from torch import nn
 
